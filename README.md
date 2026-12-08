@@ -1,9 +1,11 @@
 # 📦 StockGuard — Controle de Estoque Atômico
 
+![C#](https://img.shields.io/badge/C%23-239120?style=for-the-badge&logo=csharp&logoColor=white)
 ![.NET](https://img.shields.io/badge/.NET-10.0-512BD4?style=for-the-badge&logo=dotnet&logoColor=white)
 ![React](https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)
 ![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-316192?style=for-the-badge&logo=postgresql&logoColor=white)
+![Supabase](https://img.shields.io/badge/Supabase-3ECF8E?style=for-the-badge&logo=supabase&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white)
 ![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white)
 ![Render](https://img.shields.io/badge/Render-46E3B7?style=for-the-badge&logo=render&logoColor=white)
@@ -11,12 +13,15 @@
 
 > Sistema de gerenciamento de estoque e pedidos desenvolvido em **C# (.NET 10)** e **React + TypeScript**, projetado para eliminar **condições de corrida (*race conditions*)**, garantir **idempotência** em retries e assegurar **consistência transacional (ACID)** em compras simultâneas.
 
-### 🌐 Acesso ao Vivo
-* **Aplicação Web (Vercel):** [stock-guard-one.vercel.app](https://stock-guard-one.vercel.app)
-* **API & Documentação Swagger (Render):** [stock-guard-api.onrender.com/swagger](https://stock-guard-api.onrender.com/swagger)
-* **Health Check (PostgreSQL):** [stock-guard-api.onrender.com/health](https://stock-guard-api.onrender.com/health)
+🌐 **Aplicação em produção (Vercel):** [stock-guard-one.vercel.app](https://stock-guard-one.vercel.app) · **API Swagger (Render):** [stock-guard-api.onrender.com/swagger](https://stock-guard-api.onrender.com/swagger) · **Health Check:** [stock-guard-api.onrender.com/health](https://stock-guard-api.onrender.com/health)
 
-> *(Nota: a API roda no plano gratuito do Render, então o primeiro acesso após inatividade pode levar ~30s para acordar — o painel exibe feedback de inicialização em paralelo com o `/health`.)*
+---
+
+## 🎯 Origem, Propósito & Estágio do Projeto
+
+* **Por que foi idealizado:** Nascido como projeto focado em **princípios fundamentais de Engenharia de Back-end** além de um CRUD tradicional — idealizado para estudar, testar e provar na prática problemas reais de sistemas transacionais: *race conditions*, *overselling*, idempotência em requisições repetidas, estorno atômico e trilha imutável de auditoria.
+* **Por que esta stack:** Escolhi **C# / .NET 10** com **PostgreSQL 16** para exercer atualização atômica condicional em SQL, *constraints* físicas no banco e Clean Architecture em 4 camadas, somados a um front-end em **React + TypeScript** com **Lab de Concorrência (`Promise.all`)** para visualizar o comportamento de 10 compras simultâneas no navegador.
+* **Estágio atual & intenção:** **v1.0 finalizada e publicada em nuvem** (Vercel + Render + Supabase + CI com PostgreSQL 16 real), mantida como referência técnica aberta de portfólio e base de estudo para concorrência em banco relacional.
 
 ---
 
@@ -24,49 +29,38 @@
 
 ```mermaid
 graph TD
-    A["Front-end React + TS<br/>(Vercel)"] -->|"HTTP / Idempotency-Key"| B["API .NET 10<br/>Clean Architecture (Render)"]
+    A["Front-end React + TS<br/>(Vercel + Lab Promise.all)"] -->|"HTTP / Idempotency-Key"| B["API .NET 10<br/>Clean Architecture (Render)"]
     B -->|"Transação ACID<br/>Update Atômico + CHECK"| C[("PostgreSQL 16<br/>Docker / Supabase")]
     D["GitHub Actions CI"] -->|"Service Postgres 16 +<br/>xUnit Integration Tests"| B
 ```
 
----
-
-## ⚡ O Problema Resolvido
-
-Em um e-commerce ingênuo, se há **apenas 1 unidade** de um produto em estoque e dois clientes tentam comprar ao mesmo tempo:
-1. A requisição **A** lê `estoque = 1` (ok).
-2. A requisição **B** lê `estoque = 1` (ok).
-3. Ambas aprovam a compra → ***overselling*** (2 vendas confirmadas para 1 produto físico).
-
-### Como o StockGuard resolve na prática
-* **Atualização atômica condicional no PostgreSQL:** O decremento só acontece via SQL condicional (`WHERE Id = @id AND StockQuantity >= @qty`) dentro de transação ACID + *constraint* física `CK_products_stock_non_negative`.
-* **Idempotência de pedidos (`Idempotency-Key`):** Retries por falha de rede ou duplo clique retornam o pedido original (validando compatibilidade do *payload*) sem baixar o estoque novamente.
-* **Cancelamento com estorno atômico & Auditoria:** Transição segura `Confirmed → Cancelled` devolvendo o saldo e gravando trilha imutável em `stock_movements`.
+### ⚡ O Problema Resolvido na Prática
+Em um fluxo ingênuo (*check-then-act*), se há **apenas 1 unidade** em estoque e dois clientes compram ao mesmo tempo, ambos leem `estoque = 1` e confirmam a venda (**overselling**). O **StockGuard** resolve isso combinando:
+* **Atualização atômica condicional no PostgreSQL:** `WHERE Id = @id AND StockQuantity >= @qty` dentro de transação ACID + *constraint* `CK_products_stock_non_negative`.
+* **Idempotência de pedidos (`Idempotency-Key`):** Retries de rede ou duplo clique retornam o pedido original validando compatibilidade de payload sem debitar duas vezes.
+* **Cancelamento com estorno atômico & Auditoria:** Transição `Confirmed → Cancelled` devolvendo saldo e gravando trilha imutável em `stock_movements`.
 
 ---
 
-## 🛠️ Tecnologias & Endpoints
+## 🛠️ Tecnologias & Recursos Principais
 
-### Stack Principal
-* **Back-end (Clean Architecture em 4 camadas):** C#, .NET 10 (`Domain`, `Application`, `Infrastructure`, `Api`), Entity Framework Core, Npgsql, Swagger/OpenAPI e `ExceptionHandlingMiddleware`.
-* **Front-end:** React + TypeScript (Vite), Lucide React e Lab de Concorrência (`Promise.all`) para testar requisições simultâneas no navegador.
-* **Banco de Dados & Infra:** PostgreSQL 16 (`CHECK` constraints, índices únicos, transações ACID), Docker & Docker Compose, Render, Vercel e Supabase.
+### ⚙️ Back-end (`backend/` — Clean Architecture em 4 camadas)
+* **C# / .NET 10:** `StockGuard.Domain`, `StockGuard.Application`, `StockGuard.Infrastructure` e `StockGuard.Api`.
+* **Entity Framework Core & Npgsql:** `ExecuteUpdateAsync`, índice único de `IdempotencyKey`, `CHECK` constraints e tratamento de exceções via `ExceptionHandlingMiddleware`.
+* **Endpoints principais:** `/health` (`CanConnectAsync`), `/api/products` (`restock`), `/api/orders` (`POST` idempotente + `cancel` com estorno) e `/api/movements` (auditoria imutável).
 
-### Principais Endpoints
-* `GET /health` — Health check real validando conexão com o PostgreSQL (`CanConnectAsync`)
-* `GET /api/products` · `POST /api/products` · `POST /api/products/{id}/restock`
-* `GET /api/orders` · `POST /api/orders` *(suporta header `Idempotency-Key`)* · `POST /api/orders/{id}/cancel` *(estorno atômico)*
-* `GET /api/movements` — Trilha imutável de auditoria de movimentações
+### 🎨 Front-end (`frontend/`)
+* **React + TypeScript (Vite):** Painel operacional limpo, **Lab de Concorrência** disparando requisições paralelas via `Promise.all`, indicador de wake-up da API e aba de Auditoria de Movimentações.
 
 ---
 
-## 🧪 Testes Automatizados & CI/CD
+## 🧪 Testes, Validação & Qualidade
 
-| Camada | Escopo | Quantidade | Validação |
+| Camada | Escopo | Quantidade | O que valida |
 | --- | --- | --- | --- |
-| **Unit Tests** (`StockGuard.UnitTests`) | Regras puras de domínio e estoque | **4 testes** | Entidades, invariantes e exceções tipadas |
+| **Unit Tests** (`StockGuard.UnitTests`) | Regras puras de domínio e estoque | **4 testes** | Entidades, invariantes de quantidade e exceções tipadas |
 | **Integration Tests** (`StockGuard.IntegrationTests`) | `WebApplicationFactory<Program>` contra **PostgreSQL 16 real** | **4 testes** | 10 compras paralelas (`201 Created` vs `409 Conflict`), idempotência concorrente e estorno atômico |
-| **Pipeline CI** (`.github/workflows/ci.yml`) | Service Container `postgres:16-alpine` + build TypeScript/Vite | Automático | Build e execução completa da suíte a cada `push`/`PR` para `main` |
+| **Pipeline CI** (`.github/workflows/ci.yml`) | Service Container `postgres:16-alpine` + build TypeScript/Vite | Automático | Build e execução completa da suíte em todo `push`/`PR` para `main` |
 
 ---
 
@@ -100,7 +94,7 @@ Em um e-commerce ingênuo, se há **apenas 1 unidade** de um produto em estoque 
 - **Problema:** Oferecer uma interface operacional limpa com **Lab de Concorrência** visual no navegador, deploy automatizado e baixo custo de hospedagem para demonstração pública.
 - **Alternativas consideradas:** Razor Pages / Blazor ou VM única gerenciada manualmente via SSH.
 - **Decisão e motivo:** Front-end em **React + TypeScript (Vite)** publicado na **Vercel**, API **.NET 10** empacotada em **Docker** no **Render**, conectada ao **PostgreSQL (Supabase — São Paulo)** via *Session Pooler IPv4* e empacotada localmente com **Docker Compose** (subindo Banco + API + Front em 1 comando).
-- **Trade-off:** O plano gratuito do Render sofre *cold start* de ~30s após ociosidade (exibido na barra de status integrada ao `GET /health`), em troca de **custo R$ 0 em produção e ambiente local 100% reproduzível via Docker**.
+- **Trade-off:** O plano gratuito do Render sofre *cold start* de ~30s após ociosidade (exibido na barra de status integrada ao `GET /health`), em troca de **custo zero em produção e ambiente local 100% reproduzível via Docker**.
 
 ---
 
@@ -137,8 +131,10 @@ npm run dev
 
 ---
 
-## ⚠️ Limitações Conhecidas
+## 🗺️ Estágio Atual, Roadmap & Limitações Conhecidas
 
-* **Escala de escrita em único nó:** O controle de concorrência utiliza transação e atualização atômica diretamente no PostgreSQL, adequado para volumes pequenos e médios; para altíssima concorrência (ex.: *flash sales* globais), seria necessário evoluir para particionamento de estoque ou fila dedicada (ex.: RabbitMQ / SQS).
-* **Autenticação:** Nesta versão focada em consistência transacional de estoque e pedidos, não há fluxo completo de autenticação JWT de usuários.
-* **Pagamentos:** O registro do pedido simula a confirmação de compra sem integração com gateway externo.
+* **Estágio atual:** v1.0 concluída e online para validação interativa de concorrência, idempotência e estorno.
+* **Próximos passos sugeridos (v2):** Autenticação multi-usuário por perfil, particionamento ou fila assíncrona para SKUs de altíssima contenção e observabilidade distribuída (OpenTelemetry).
+* **Limitações conhecidas:**
+  * **Escala de escrita em único nó:** O lock atômico serializa writes no mesmo SKU diretamente no PostgreSQL, ideal para médio porte; em *flash sales* extremas exigiria fila dedicada (RabbitMQ / SQS).
+  * **Autenticação e Pagamento:** Esta versão foca exclusivamente nas invariantes transacionais de estoque e pedidos, sem gateway de pagamento externo ou JWT de cliente final.

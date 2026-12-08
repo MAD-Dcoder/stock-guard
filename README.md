@@ -45,6 +45,31 @@ Em um e-commerce ingênuo, se há **apenas 1 unidade** de um produto em estoque 
 
 ---
 
+## 🛠️ Tecnologias & Endpoints
+
+### Stack Principal
+* **Back-end (Clean Architecture em 4 camadas):** C#, .NET 10 (`Domain`, `Application`, `Infrastructure`, `Api`), Entity Framework Core, Npgsql, Swagger/OpenAPI e `ExceptionHandlingMiddleware`.
+* **Front-end:** React + TypeScript (Vite), Lucide React e Lab de Concorrência (`Promise.all`) para testar requisições simultâneas no navegador.
+* **Banco de Dados & Infra:** PostgreSQL 16 (`CHECK` constraints, índices únicos, transações ACID), Docker & Docker Compose, Render, Vercel e Supabase.
+
+### Principais Endpoints
+* `GET /health` — Health check real validando conexão com o PostgreSQL (`CanConnectAsync`)
+* `GET /api/products` · `POST /api/products` · `POST /api/products/{id}/restock`
+* `GET /api/orders` · `POST /api/orders` *(suporta header `Idempotency-Key`)* · `POST /api/orders/{id}/cancel` *(estorno atômico)*
+* `GET /api/movements` — Trilha imutável de auditoria de movimentações
+
+---
+
+## 🧪 Testes Automatizados & CI/CD
+
+| Camada | Escopo | Quantidade | Validação |
+| --- | --- | --- | --- |
+| **Unit Tests** (`StockGuard.UnitTests`) | Regras puras de domínio e estoque | **4 testes** | Entidades, invariantes e exceções tipadas |
+| **Integration Tests** (`StockGuard.IntegrationTests`) | `WebApplicationFactory<Program>` contra **PostgreSQL 16 real** | **4 testes** | 10 compras paralelas (`201 Created` vs `409 Conflict`), idempotência concorrente e estorno atômico |
+| **Pipeline CI** (`.github/workflows/ci.yml`) | Service Container `postgres:16-alpine` + build TypeScript/Vite | Automático | Build e execução completa da suíte a cada `push`/`PR` para `main` |
+
+---
+
 ## 🧠 Decisões Técnicas & Trade-offs (ADRs)
 
 ### 1. Controle de Concorrência: Update Atômico no PostgreSQL vs. Leitura-e-Gravação / Lock Otimista / Fila
@@ -68,80 +93,47 @@ Em um e-commerce ingênuo, se há **apenas 1 unidade** de um produto em estoque 
 ### 4. Estratégia de Testes: Integração contra PostgreSQL 16 Real vs. InMemoryDatabase / Mocks
 - **Problema:** `UseInMemoryDatabase` do EF Core **não** executa bloqueio transacional real de linha, **não** aplica `CHECK` constraints e **não** executa `ExecuteUpdateAsync` relacional com semântica fiel ao Postgres. Testar concorrência em memória daria um falso senso de segurança.
 - **Alternativas consideradas:** Usar apenas testes unitários com mocks de serviço ou `InMemoryDatabase`.
-- **Decisão e motivo:** Mantive **4 testes unitários** de domínio (`StockGuard.UnitTests`) combinados a **4 testes reais de integração** (`StockGuard.IntegrationTests` com `WebApplicationFactory<Program>`) disparando 10 compras paralelas (`Task.WhenAll`) contra um **PostgreSQL 16 em Docker** no ambiente local e como *service container* no **GitHub Actions** (`ci.yml`).
+- **Decisão e motivo:** Mantive **4 testes unitários** de domínio (`StockGuard.UnitTests`) combinados a **4 testes reais de integração** (`StockGuard.IntegrationTests`) disparando 10 compras paralelas (`Task.WhenAll`) contra um **PostgreSQL 16 em Docker** no ambiente local e como *service container* no **GitHub Actions** (`ci.yml`).
 - **Trade-off:** A suíte de integração requer Docker/Postgres ativo e leva alguns segundos a mais para rodar migrations reais, em troca de **validação real de *row locks*, *constraints* SQL, *rollback* e idempotência**.
 
 ### 5. Stack Front-End, Banco Gerenciado & Deploy: React + TypeScript (Vercel) + API Docker (Render) + Supabase
 - **Problema:** Oferecer uma interface operacional limpa com **Lab de Concorrência** visual no navegador, deploy automatizado e baixo custo de hospedagem para demonstração pública.
 - **Alternativas consideradas:** Razor Pages / Blazor ou VM única gerenciada manualmente via SSH.
-- **Decisão e motivo:** Front-end em **React + TypeScript (Vite)** publicado na **Vercel** (edge CDN + build tipado), API **.NET 10** empacotada em **Docker** no **Render**, conectada ao **PostgreSQL (Supabase — São Paulo)** via *Session Pooler IPv4* (e **Docker Compose** local subindo API + Postgres em 1 comando).
-- **Trade-off:** O plano gratuito do Render sofre *cold start* de ~30s após ociosidade (exibido de forma transparente na barra de status integrada ao `GET /health`), em troca de **custo R$ 0 em produção contínua e reprodução fiel do ambiente Linux via Docker**.
-
----
-
-## 🛠️ Tecnologias Utilizadas
-
-* **Back-end:** C#, .NET 10, ASP.NET Core Web API, Entity Framework Core, Npgsql, Swagger/OpenAPI
-* **Front-end:** React, TypeScript, Vite, Lucide React
-* **Banco de Dados:** PostgreSQL 16 (`CHECK` constraints, índices únicos, transações ACID)
-* **Qualidade & DevOps:** xUnit, `WebApplicationFactory`, Docker & Docker Compose, GitHub Actions CI, Render, Vercel, Supabase
+- **Decisão e motivo:** Front-end em **React + TypeScript (Vite)** publicado na **Vercel**, API **.NET 10** empacotada em **Docker** no **Render**, conectada ao **PostgreSQL (Supabase — São Paulo)** via *Session Pooler IPv4* e empacotada localmente com **Docker Compose** (subindo Banco + API + Front em 1 comando).
+- **Trade-off:** O plano gratuito do Render sofre *cold start* de ~30s após ociosidade (exibido na barra de status integrada ao `GET /health`), em troca de **custo R$ 0 em produção e ambiente local 100% reproduzível via Docker**.
 
 ---
 
 ## 🚀 Como Executar Localmente
 
-### Pré-requisitos
-* [.NET 10 SDK](https://dotnet.microsoft.com/)
-* [Node.js 20+](https://nodejs.org/)
-* [Docker Desktop](https://www.docker.com/products/docker-desktop/)
+### Opção 1 — 1 único comando com Docker (Recomendado)
+Suba **PostgreSQL 16 + API .NET 10 + Front-End React** em container com apenas um comando (sem instalar `.NET SDK`, `Node.js` ou PostgreSQL na máquina):
 
-### 1. Clonar e configurar variáveis de ambiente
 ```bash
 git clone https://github.com/MAD-Dcoder/stock-guard.git
 cd stock-guard
-cp .env.example .env
+docker compose up -d --build
 ```
 
-### 2. Subir tudo com 1 comando (PostgreSQL + API)
-```bash
-docker compose up -d
-```
-A API aplica as *migrations* automaticamente e popula **4 produtos iniciais** (`DbSeeder`, incluindo 1 item com estoque `1` para testar concorrência). Swagger disponível em `http://localhost:5002/swagger`.
+A API aplica as *migrations* automaticamente e popula **4 produtos iniciais** (`DbSeeder`, incluindo 1 item com estoque `1` para testar concorrência no Lab).
+* **Aplicação Web (Front-end):** `http://localhost:5173`
+* **API & Swagger:** `http://localhost:5002/swagger` · **Health check:** `http://localhost:5002/health`
 
-### 3. Executar localmente sem container na API (opcional)
+### Opção 2 — Rodar localmente para desenvolvimento / testes
 ```bash
+# 1. Subir apenas o PostgreSQL no Docker
 docker compose up -d postgres
 
+# 2. Rodar os 8 testes (4 unitários + 4 integração contra Postgres) ou a API
 cd backend
+dotnet test StockGuard.slnx
 dotnet run --project src/StockGuard.Api
-```
 
-### 4. Executar o Front-end (React + TypeScript)
-```bash
+# 3. Em outro terminal, rodar o Front-end (React + TypeScript)
 cd frontend
 npm install
 npm run dev
 ```
-
----
-
-## 🔌 Principais Endpoints
-
-* `GET /health` — Health check real validando conexão com o PostgreSQL (`CanConnectAsync`)
-* `GET /api/products` · `POST /api/products` · `POST /api/products/{id}/restock`
-* `GET /api/orders` · `POST /api/orders` *(suporta header `Idempotency-Key`)* · `POST /api/orders/{id}/cancel` *(estorno atômico)*
-* `GET /api/movements` — Trilha imutável de auditoria de movimentações
-
----
-
-## 🧪 Como Executar os Testes
-
-```bash
-# Requer PostgreSQL rodando na ConnectionString configurada (ex: docker compose up -d postgres)
-cd backend
-dotnet test StockGuard.slnx
-```
-Os **8 testes** (`4` unitários + `4` de integração reais no PostgreSQL) validam regras de domínio, compras simultâneas concorrentes (`201` vs `409 Conflict`), idempotência via `Idempotency-Key` e cancelamento atômico com estorno.
 
 ---
 
